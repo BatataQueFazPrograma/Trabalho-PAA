@@ -1,0 +1,2 @@
+pior_caso n=2000 (tradicional): profundidade=2000 comparacoes=1999000 (n(n-1)/2=1999000)
+validacao: 31920 testes, 0 falhas -> OK

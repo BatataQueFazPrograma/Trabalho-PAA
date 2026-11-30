@@ -1,0 +1,442 @@
+\documentclass[12pt]{article}
+
+\usepackage{sbc-template}
+\usepackage{graphicx,url}
+\usepackage[utf8]{inputenc}
+
+\usepackage[brazil]{babel}
+\usepackage{amsmath}
+\usepackage{float}
+
+\sloppy
+
+% Números citados no texto: gerados por scripts/gerar_artefatos.py a partir dos CSVs.
+\input{tabelas/numeros}
+
+\title{Quicksort Tradicional, Híbrido e com Mediana de Três:\\
+uma Comparação Experimental}
+
+% TODO: nomes, instituição e e-mails da dupla
+\author{Nome do Integrante 1\inst{1}, Nome do Integrante 2\inst{1}}
+
+\address{Curso de Ciência da Computação -- Nome da Universidade\\
+  Cidade -- UF -- Brasil
+  \email{\{integrante1,integrante2\}@instituicao.edu.br}
+}
+
+\begin{document}
+
+\maketitle
+
+\begin{abstract}
+  This paper compares three Quicksort variants implemented in C: a
+  traditional recursive version with the middle element as pivot, a hybrid
+  version that switches to Insertion Sort on subarrays with fewer than $M$
+  elements, and a hybrid version with median-of-three pivot selection. On five input
+  profiles, with $M=\Madot$, chosen on separate calibration inputs, the hybrid
+  version was about \GanhoHibAleat\% faster on random data even though it makes
+  more comparisons. Median-of-three removed the quadratic behavior of the
+  adversarial input but slowed down the reversed input. None of the versions
+  handled many repeated keys well with Lomuto partitioning.
+\end{abstract}
+
+\begin{resumo}
+  Este artigo compara três versões do Quicksort implementadas em C: uma
+  versão recursiva tradicional com o elemento central como pivô, uma versão
+  híbrida que usa Insertion Sort em subvetores com menos de $M$ elementos e uma
+  versão híbrida com pivô escolhido pela mediana de três. Em cinco perfis de
+  entrada, com $M=\Madot$,
+  escolhido em entradas de calibração separadas, a versão híbrida foi cerca de
+  \GanhoHibAleat\% mais rápida em dados aleatórios, mesmo realizando mais
+  comparações. A mediana de três eliminou o comportamento quadrático da entrada
+  adversária, mas deixou a entrada inversa mais lenta. Nenhuma das versões
+  lidou bem com muitas chaves repetidas usando o particionamento de Lomuto.
+
+  \vspace{0.5em}
+  \noindent\textbf{Palavras-chave:} ordenação, Quicksort, Insertion Sort,
+  algoritmo híbrido, escolha de pivô, análise experimental.
+\end{resumo}
+
+%% ==========================================================================
+\section{Introdução}
+
+O Quicksort, proposto por \cite{hoare1962}, está entre os algoritmos de
+ordenação mais usados na prática. Ele realiza $\Theta(n \log n)$ comparações no
+caso médio e $\Theta(n^2)$ no pior caso~\cite{cormen2012,knuth1998}. Entre uma
+análise e outra há decisões de implementação, como a escolha do pivô, o esquema
+de particionamento e o tratamento de subvetores pequenos, que não mudam a
+classe de complexidade, mas mudam as constantes e decidem se uma entrada
+específica cai no pior caso.
+
+O problema investigado é essa distância entre teoria e prática: quanto duas
+otimizações clássicas, o Insertion Sort em subvetores pequenos e o pivô pela
+mediana de três, melhoram o desempenho observado, e em quais entradas elas não
+ajudam ou pioram o resultado? O objetivo é implementar três versões do
+Quicksort em C, executá-las nas mesmas condições sobre entradas de perfis
+diferentes e relacionar tempos e contagens de operações com a análise de
+complexidade. A Seção~\ref{sec:fund} apresenta os algoritmos, a
+Seção~\ref{sec:rel} os trabalhos relacionados, a Seção~\ref{sec:met} a
+metodologia, a Seção~\ref{sec:res} os resultados e a Seção~\ref{sec:conc} a
+conclusão.
+
+%% ==========================================================================
+\section{Fundamentação teórica}\label{sec:fund}
+
+\subsection{Quicksort e particionamento}
+
+O Quicksort segue a estratégia de divisão e conquista: escolhe-se um
+\emph{pivô} e o subvetor é \emph{particionado} de modo que os elementos menores
+ou iguais a ele fiquem à esquerda e os maiores à direita; o pivô ocupa então
+sua posição final e as duas partes são ordenadas recursivamente~\cite{hoare1962}.
+Usamos o particionamento de Lomuto~\cite{cormen2012}: o pivô é colocado em
+$a[hi]$, um índice $j$ percorre $a[lo..hi-1]$ e cada $a[j] \le$ pivô é trocado
+para o fim da região ``menor ou igual'', marcada por $i$; ao final, o pivô vai
+para a posição $i+1$. Um subvetor de $k$ elementos custa exatamente $k-1$
+comparações.
+
+\subsection{Complexidade e escolha do pivô}
+
+Com partições equilibradas, $T(n) = 2T(n/2) + \Theta(n)$ leva a
+$\Theta(n \log n)$. Se o pivô é sempre o menor ou o maior elemento, uma parte
+fica vazia, $T(n) = T(n-1) + \Theta(n)$ e o custo é $\Theta(n^2)$, com
+$n(n-1)/2$ comparações e profundidade de recursão $n$~\cite{cormen2012}, o que
+também consome espaço de pilha proporcional a $n$.
+
+Se o pivô ocupa uma posição aleatória na ordem dos elementos, o número esperado
+de comparações do particionamento de Lomuto é
+\begin{equation}
+  C(n) = 2(n+1)H_n - 4n \approx 2n\ln n \approx 1{,}39\, n \log_2 n,
+  \label{eq:cn}
+\end{equation}
+em que $H_n$ é o $n$-ésimo número harmônico~\cite{knuth1998}. Em entradas
+aleatórias, qualquer posição fixa de pivô satisfaz essa hipótese; em entradas
+com estrutura, a posição escolhida decide o comportamento. O último elemento
+leva ao pior caso em vetores ordenados; o central torna esses vetores fáceis,
+mas outras permutações forçam o pior caso (Seção~\ref{sec:met}).
+
+A \emph{mediana de três} usa como pivô a mediana entre o primeiro, o central e
+o último elemento, o que reduz a chance de partições desequilibradas e o número
+esperado de comparações para cerca de
+$\frac{12}{7} n \ln n$~\cite{sedgewick1978,knuth1998}, embora ainda existam
+entradas que a levam ao comportamento quadrático~\cite{musser1997}.
+
+\subsection{Insertion Sort e algoritmo híbrido}
+
+O Insertion Sort insere cada elemento na posição correta da parte já
+ordenada, deslocando os maiores para a direita. Faz $\Theta(n^2)$ comparações
+no caso médio e no pior caso, e $\Theta(n)$ em vetores ordenados~\cite{cormen2012},
+mas tem constantes pequenas: não há recursão, o acesso à memória é sequencial e
+o laço é simples. Por isso costuma vencer o Quicksort em vetores pequenos. Um
+\emph{algoritmo híbrido} particiona com o Quicksort enquanto o subvetor é grande
+e passa ao Insertion Sort quando o tamanho fica abaixo de um limiar $M$. Como
+$M$ depende de custos constantes de máquina, ele precisa ser definido
+experimentalmente~\cite{sedgewick1978}.
+
+%% ==========================================================================
+\section{Trabalhos relacionados}\label{sec:rel}
+
+\cite{sedgewick1978} analisou em detalhe duas otimizações do Quicksort:
+interromper a recursão em subvetores pequenos, tratados por inserção, e
+escolher o pivô pela mediana de três. Ele mostra que ambas reduzem o tempo, que
+o custo é pouco sensível ao valor exato do limiar numa faixa ampla e que a
+mediana de três diminui as comparações esperadas. As versões (b) e (c)
+reproduzem essas otimizações, e a calibração de $M$ (Seção~\ref{sec:calib})
+testa numa máquina atual a existência dessa faixa de bons valores.
+
+\cite{bentley1993} descrevem a engenharia do \texttt{qsort} de uma biblioteca
+C, testando implementações contra entradas estruturadas (ordenadas, invertidas,
+com muitas chaves iguais etc.). Eles mostram que implementações aparentemente
+corretas ficam quadráticas em entradas comuns, sobretudo com chaves repetidas,
+e propõem o particionamento em três vias. Nossas massas de teste seguem a mesma
+ideia, e o resultado no perfil de repetidos (Seção~\ref{sec:res}) é exatamente
+o problema que eles descrevem.
+
+\cite{mcilroy1999} mostra que qualquer Quicksort com escolha de pivô
+determinística pode ser forçado ao comportamento quadrático por uma entrada
+construída de forma adversária. \cite{musser1997} constrói entradas que
+derrotam a mediana de três e propõe o \emph{Introsort}, que limita a
+profundidade de recursão e muda para Heapsort quando o limite é atingido. Nossa
+entrada de pior caso aplica a ideia desses trabalhos à versão tradicional,
+e a profundidade de recursão medida na versão (c) mostra que a mediana de três
+melhora o caso adversário mas não dá garantia formal.
+
+%% ==========================================================================
+\section{Metodologia}\label{sec:met}
+
+\subsection{Implementações}
+
+As três versões ordenam vetores de \texttt{int} em ordem crescente, são
+recursivas e usam o particionamento de Lomuto:
+\begin{itemize}
+  \item[(a)] \textbf{Tradicional}: o pivô é o elemento central do subvetor,
+    $a[lo + \lfloor (hi-lo)/2 \rfloor]$, trocado com $a[hi]$ antes do
+    particionamento.
+  \item[(b)] \textbf{Híbrido}: mesma política de pivô de (a); subvetores com
+    menos de $M$ elementos são ordenados por Insertion Sort.
+  \item[(c)] \textbf{Híbrido com mediana de três}: igual a (b), mas $a[lo]$,
+    $a[mid]$ e $a[hi]$ são ordenados entre si (3 comparações) e a mediana é
+    levada para $a[hi]$ para servir de pivô.
+\end{itemize}
+Como (a) e (b) diferem apenas no tratamento de subvetores pequenos, e (b) e
+(c) apenas na escolha do pivô, cada comparação isola o efeito de uma única
+otimização.
+
+O código dos algoritmos é compilado duas vezes por meio de macros, sem e com
+contadores; o tempo é medido na versão sem contadores, de modo que a
+instrumentação não o afeta.
+
+\subsection{Convenção de contagem}
+
+\textbf{Comparações} são as comparações entre elementos do vetor: elemento
+contra pivô no particionamento, elemento contra chave no Insertion Sort e as
+três comparações da mediana de três. Comparações entre índices não são
+contadas. \textbf{Movimentações} são escritas de elementos no vetor ou na
+variável temporária: cada troca vale 3, inclusive as trocas com $i=j$ que o
+Lomuto executa e a troca que leva o pivô ao fim do subvetor; no Insertion
+Sort, salvar a chave, cada deslocamento e a inserção final valem 1. Também
+registramos a \textbf{profundidade máxima de recursão}.
+
+\subsection{Massas de teste}
+
+Foram usados os tamanhos $n \in \{1.000;\ 5.000;\ 10.000;\ 50.000\}$ e cinco
+perfis: (i) \emph{aleatório}, com inteiros uniformes em $[0, 2^{31})$;
+(ii) \emph{ordenado}, $0, 1, \dots, n-1$; (iii) \emph{inverso},
+$n-1, \dots, 0$; (iv) \emph{repetidos}, valores aleatórios em
+$\{0, \dots, 9\}$; e (v) \emph{pior caso} da versão (a).
+
+Com o pivô central, os perfis ordenado e inverso são casos favoráveis, porque o
+elemento central é a mediana. Por isso o pior caso precisou de uma permutação
+própria: ela foi construída para que, em toda chamada da versão (a), o elemento
+central seja o \emph{máximo} do subvetor. A construção simula o algoritmo sobre
+as posições: no subvetor $a[0..h]$, a posição central recebe o maior valor
+ainda livre e é trocada com a posição $h$. Como o pivô é o máximo, o laço de
+Lomuto só faz trocas com $i=j$ e não altera a ordem dos demais elementos; o
+processo então se repete em $a[0..h-1]$. O resultado são partições de tamanhos
+$n-1$ e $0$ em todos os níveis, com exatamente $n(n-1)/2$ comparações e
+profundidade $n$, o que o programa verifica automaticamente.
+
+Os números aleatórios vêm de um gerador \emph{splitmix64} com semente fixa
+(entradas idênticas em qualquer sistema); cada repetição usa uma instância
+diferente.
+
+\subsection{Escolha de $M$}\label{sec:calib}
+
+O limiar foi escolhido em entradas de \emph{calibração} separadas das usadas na
+comparação final: vetores aleatórios de \TamsCal{} elementos, gerados com outra
+semente, com $M \in \{1, 5, 10, 15, 20, 30, 50, 75, 100\}$ e \RepsCal{}
+repetições. $M=1$ desliga o Insertion Sort e serve de referência. Em cada
+repetição todos os valores de $M$ são executados sobre a mesma entrada, em
+ordem rotacionada, para que oscilações lentas da máquina afetem todos os
+valores igualmente. O tempo de cada $M$ é dividido pelo tempo do melhor $M$
+na mesma entrada, e essa razão é então tirada a média entre os tamanhos.
+
+\subsection{Procedimento e ambiente}
+
+Para cada perfil e tamanho, o programa gera \Reps{} entradas, e as três
+versões recebem cópias idênticas delas. Em cada repetição: (1) o vetor é
+copiado; (2) mede-se apenas a chamada de ordenação, com
+\texttt{clock\_gettime(CLOCK\_MONOTONIC)}; (3) a saída é validada, comparando-a
+com o resultado do \texttt{qsort} da biblioteca, o que verifica que o vetor
+está ordenado e que é uma permutação da entrada; (4) a versão instrumentada é
+executada sobre outra cópia para contar operações. Geração, cópia, validação e
+impressão ficam fora da medição. Reportamos a média e o desvio-padrão dos
+tempos. Usamos \Reps{} repetições, acima do mínimo de 5, porque nos tamanhos
+menores cada execução dura poucos microssegundos.
+
+Cada combinação de versão e entrada roda num processo filho. Se ocorrer
+estouro de pilha (\texttt{SIGSEGV}) ou o tempo-limite de 600~s for atingido, a
+falha é registrada e o experimento continua. Um conjunto de 31.920 testes
+automáticos (tamanhos de 0 a 600, todos os perfis e vários valores de $M$)
+validou as três versões sem falhas.
+
+% TODO: substituir pelo ambiente da dupla após executar os experimentos.
+Os experimentos foram executados num processador Intel Xeon de 2,30~GHz
+(2 vCPUs, máquina virtual), com 7,8~GiB de RAM, Ubuntu 24.04.5 LTS (kernel
+Linux 6.18), compilador GCC 13.3.0 e opções \texttt{-O2 -std=c11}.
+
+%% ==========================================================================
+\section{Resultados e discussão}\label{sec:res}
+
+\subsection{Calibração de $M$}
+
+A Figura~\ref{fig:calib} mostra o tempo relativo em função de $M$. Desligar o
+Insertion Sort ($M=1$) deixou a versão (b) \CalSemIns\% mais lenta que o melhor
+$M$. O tempo cai rapidamente até $M \approx 30$ e depois fica praticamente
+constante: os valores \CalFaixa{} ficaram a até 3\% do melhor nas duas versões.
+Essa faixa plana confirma a observação de \cite{sedgewick1978} de que o custo
+é pouco sensível ao valor exato do limiar. Adotamos $M=\Madot$, o melhor valor
+para a versão (b) e dentro da faixa para a (c). Em processadores atuais, o laço
+sequencial do Insertion Sort é muito barato em relação a uma chamada recursiva
+com particionamento, o que favorece valores de $M$ relativamente altos.
+
+\begin{figure}[!htb]
+  \centering
+  \includegraphics[width=0.7\textwidth]{figuras/calibracao.pdf}
+  \caption{Calibração de $M$: tempo médio relativo ao melhor $M$ em cada
+    entrada de calibração (entradas aleatórias de \TamsCal{} elementos).}
+  \label{fig:calib}
+\end{figure}
+
+\subsection{Comparação entre as versões}
+
+A Tabela~\ref{tab:tempos} e a Figura~\ref{fig:tempos} apresentam os tempos, e a
+Tabela~\ref{tab:ops} as operações para $n=\Nmax$.
+
+\begin{table}[!htb]
+  \centering
+  \caption{Tempo médio $\pm$ desvio-padrão (ms) em \Reps{} repetições, com
+    $M=\Madot$. Em negrito, o menor tempo de cada linha.}
+  \label{tab:tempos}
+  \footnotesize
+  \input{tabelas/tempos}
+\end{table}
+
+\begin{figure}[!htb]
+  \centering
+  \includegraphics[width=0.9\textwidth]{figuras/tempos.pdf}
+  \caption{Tempo médio em função de $n$ para cada perfil de entrada (escalas
+    logarítmicas).}
+  \label{fig:tempos}
+\end{figure}
+
+\paragraph{Entradas aleatórias.} As três versões cresceram como
+$n \log n$: de 10.000 para \Nmax{} elementos, o tempo da versão (a) aumentou
+\RazaoAleatCresc{} vezes, a mesma razão prevista por $n\log n$
+(\RazaoAleatNlogn). As comparações da versão (a) ficaram a até \DesvioTeoria\%
+do valor esperado pela Equação~\ref{eq:cn} (Tabela~\ref{tab:teoria}). A versão
+híbrida foi \GanhoHibAleat\% mais rápida que a tradicional, \emph{mesmo
+fazendo \CmpHibAleatPct\% mais comparações}, pois o Insertion Sort em blocos de
+até 49 elementos tem custo quadrático no tamanho do bloco. O ganho vem de
+outros fatores: menos chamadas recursivas, a eliminação das trocas do Lomuto
+nos níveis mais baixos e o acesso sequencial à memória. O número de
+comparações, sozinho, não prevê o tempo. Já a mediana de três reduziu as
+comparações e as movimentações da versão (c) em relação à (b), mas o tempo
+ficou praticamente igual (ganho de \GanhoMedAleat\% sobre a tradicional):
+em dados aleatórios o pivô central já é uma boa escolha, e as 3 comparações e
+trocas extras por chamada compensam a pequena melhora no equilíbrio.
+
+
+\begin{table}[!htb]
+  \centering
+  \setlength{\tabcolsep}{4pt}
+  \begin{minipage}[t]{0.52\textwidth}
+    \centering
+    \caption{Comparações esperadas pela Eq.~\ref{eq:cn} e medidas na versão (a), entradas aleatórias.}
+    \label{tab:teoria}
+    \footnotesize
+    \input{tabelas/teoria}
+  \end{minipage}\hfill
+  \begin{minipage}[t]{0.44\textwidth}
+    \centering
+    \caption{Profundidade máxima de recursão ($n=\Nmax$).}
+    \label{tab:prof}
+    \footnotesize
+    \input{tabelas/profundidade}
+  \end{minipage}
+\end{table}
+
+\paragraph{Entradas ordenadas.} Este foi o caso em que a estratégia híbrida
+trouxe o maior ganho: \GanhoHibOrd\% em $n=\Nmax$. Os subvetores pequenos já
+chegam ordenados ao Insertion Sort, que nesse caso é linear; por isso as
+comparações também caíram (\CmpOrdTrad{} em (a) contra \CmpOrdHib{} em (b)).
+Como o pivô central de um vetor ordenado já é a mediana, a mediana de três
+escolhe o mesmo pivô e não muda o resultado.
+
+\paragraph{Entradas inversas: otimizações sem ganho.} Aqui as duas otimizações
+pioraram o resultado. A versão tradicional levou \TempoInvTrad~ms, a híbrida
+\TempoInvHib~ms e a com mediana de três \TempoInvMed~ms. Na versão (b), os
+subvetores pequenos continuam em ordem decrescente, que é o pior caso do
+Insertion Sort, e as comparações quase dobraram (\CmpInvTrad{} contra
+\CmpInvHib). Na versão (c), o primeiro pivô é o mesmo da versão (a), mas as
+trocas feitas pela mediana de três (o menor dos três vai para o início, o
+maior para o centro e a mediana para o fim) alteram a disposição dos
+subvetores seguintes. As três amostras deixam de representar bem o subvetor: a
+profundidade de recursão subiu de \ProfInvTrad{} para \ProfInvMed{}
+(Tabela~\ref{tab:prof}) e as comparações chegaram a \CmpInvMed. Uma regra de pivô
+``mais robusta'' pode, assim, desfazer um equilíbrio que a regra simples obtinha
+por acaso.
+
+\paragraph{Muitos elementos repetidos.} Todas as versões ficaram quadráticas:
+cerca de \TempoRepTrad~ms para $n=\Nmax$, mais de 20 vezes o tempo de uma
+entrada aleatória do mesmo tamanho. O motivo está no particionamento de Lomuto:
+todos os elementos iguais ao pivô vão para o mesmo lado, então um bloco de $b$
+chaves iguais é reduzido de um elemento por vez, com cerca de $b^2/2$
+comparações. Com 10 valores distintos, $b \approx n/10$ e o total esperado é
+$10 \cdot (n/10)^2/2 = n^2/20$, ou seja, \CmpRepEsp{} comparações, contra
+\CmpRep{} medidas. Nem o Insertion Sort nem a mediana de três atuam sobre essa
+causa, e por isso não trouxeram ganho relevante. A solução seria o
+particionamento em três vias de \cite{bentley1993} ou o esquema de Hoare, que
+distribui os elementos iguais entre os dois lados.
+
+\begin{table}[!htb]
+  \centering
+  \caption{Comparações e movimentações (média, em milhares) para $n=\Nmax$.}
+  \label{tab:ops}
+  \footnotesize
+  \setlength{\tabcolsep}{4pt}
+  \input{tabelas/operacoes}
+\end{table}
+
+
+\subsection{Análise do pior caso}
+
+Na entrada adversária, a versão tradicional realizou exatamente
+\CmpPiorTrad{} comparações para $n=\Nmax$, igual a $n(n-1)/2$, com
+profundidade de recursão \Nmax. O tempo cresceu \RazaoPiorCresc{} vezes de
+10.000 para \Nmax{} elementos, praticamente a razão quadrática esperada
+(\RazaoPiorQuad). A versão híbrida não ajudou (\TempoPiorHib~ms contra
+\TempoPiorTrad~ms), pois o Insertion Sort só atua nos últimos níveis.
+
+A mediana de três mudou o resultado: \TempoPiorMed~ms e \CmpPiorMed{}
+comparações, cerca de \RazaoPior{} vezes mais rápida que a versão tradicional.
+Como a entrada foi construída para o pivô central, as três amostras quase
+nunca são o máximo do subvetor. A profundidade de \ProfPiorMed{} níveis, bem
+acima de $\log_2 \Nmax \approx 16$ (Tabela~\ref{tab:prof}), mostra, porém, que
+a estrutura da entrada ainda desequilibra parte das partições. A mediana de
+três reduz o risco, mas não o elimina, como apontam
+\cite{musser1997,mcilroy1999}.
+
+
+A profundidade linear das versões (a) e (b) também é um risco de execução. No
+ambiente usado, com pilha padrão de 8~MiB, as \Nmax{} chamadas aninhadas
+couberam. Repetimos o experimento limitando a pilha com \texttt{ulimit -s}:
+com 512~KiB, 1~MiB e 2~MiB, as versões (a) e (b) terminaram com
+\texttt{SIGSEGV} (estouro de pilha) em $n=\Nmax$; só com 4~MiB elas
+concluíram. A versão (c) concluiu em todos os casos. Como as pilhas padrão no
+Windows costumam ter de 1 a 2~MiB, o mesmo programa provavelmente falharia
+nesse sistema sem alteração nas opções de ligação.
+
+\subsection{Limitações}
+
+Os experimentos usaram uma única máquina virtual compartilhada (o que
+explica alguns desvios-padrão altos), um único compilador e nível de
+otimização, e apenas vetores de inteiros, cuja comparação é barata; com chaves
+caras de comparar, as comparações extras da versão híbrida pesariam mais. Os
+efeitos nos perfis inverso e repetidos dependem do esquema de Lomuto. Por fim, o maior vetor (200~KB) cabe na cache L2 do processador
+(4~MiB), então o efeito da hierarquia de memória em entradas grandes não foi
+avaliado.
+
+%% ==========================================================================
+\section{Conclusão}\label{sec:conc}
+
+Os experimentos confirmaram as previsões teóricas onde elas se aplicam:
+crescimento $n\log n$ e número de comparações próximo de $2n\ln n$ em entradas
+aleatórias, e crescimento quadrático com $n(n-1)/2$ comparações na entrada
+adversária. Mostraram também que as otimizações têm efeitos que dependem da
+entrada. O Insertion Sort com $M=\Madot$ reduziu o tempo em entradas aleatórias
+e, sobretudo, ordenadas, embora aumente o número de comparações. A mediana de
+três foi decisiva no caso adversário, com ganho de cerca de \RazaoPior{} vezes,
+mas piorou a entrada inversa. Nenhuma das duas resolveu o problema das chaves
+repetidas, que vem do esquema de particionamento.
+
+Como melhorias, propomos: particionamento em três vias ou de Hoare, para tratar
+chaves repetidas~\cite{bentley1993}; recursão apenas no menor subvetor, com
+iteração no maior, limitando a pilha a $O(\log n)$~\cite{sedgewick1978}; limite
+de profundidade com troca para Heapsort, como no Introsort~\cite{musser1997};
+e repetir os experimentos com vetores maiores que a memória cache e em outras
+máquinas e compiladores.
+
+\bibliographystyle{sbc}
+\bibliography{referencias}
+
+\end{document}
